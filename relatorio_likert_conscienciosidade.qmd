@@ -1,0 +1,229 @@
+---
+title: "Como as pessoas respondem a uma escala Likert"
+subtitle: "Análise descritiva de um questionário com 2.800 respondentes"
+author: "Víctor Marcellus | Análise de dados, graduando em Estatística"
+date: today
+date-format: "DD/MM/YYYY"
+lang: pt-BR
+format:
+  html:
+    embed-resources: true
+execute:
+  echo: false
+  warning: false
+  message: false
+---
+
+```{r}
+# Pacotes (o psych precisa ser instalado uma vez: install.packages("psych"))
+# O psych é usado só para buscar os dados, por isso não é carregado com library().
+library(dplyr)
+library(tidyr)
+library(ggplot2)
+library(knitr)
+
+# Funções auxiliares para escrever números no padrão brasileiro
+br <- function(x, casas = 1) {
+  formatC(x, format = "f", digits = casas, big.mark = ".", decimal.mark = ",")
+}
+
+# Dados: questionário público de personalidade (psych::bfi)
+# Usamos os 5 itens de conscienciosidade (organização e disciplina), C1 a C5,
+# respondidos em uma escala de 6 pontos.
+itens <- paste0("C", 1:5)
+texto_item <- c(
+  C1 = "Sou exigente no meu trabalho.",
+  C2 = "Continuo até que tudo esteja perfeito.",
+  C3 = "Faço as coisas de acordo com um plano.",
+  C4 = "Faço as coisas de forma descuidada. (item invertido)",
+  C5 = "Perco tempo. (item invertido)"
+)
+rotulos <- c("Descreve muito mal", "Descreve mal", "Descreve um pouco mal",
+             "Descreve um pouco bem", "Descreve bem", "Descreve muito bem")
+
+dados <- psych::bfi %>%
+  select(all_of(itens), gender, education, age) %>%
+  mutate(
+    id = row_number(),
+    sexo = factor(gender, levels = 1:2, labels = c("Homens", "Mulheres")),
+    escolaridade = factor(education, levels = 1:5,
+                          labels = c("Ensino médio incompleto", "Ensino médio completo",
+                                     "Superior incompleto", "Superior completo",
+                                     "Pós-graduação")),
+    # Itens C4 e C5 são escritos de forma negativa: invertemos (7 - resposta)
+    C4_inv = 7 - C4,
+    C5_inv = 7 - C5,
+    # Escore = média dos 5 itens, só para quem respondeu todos
+    escore = rowMeans(cbind(C1, C2, C3, C4_inv, C5_inv)),
+    faixa = cut(age, breaks = c(0, 20, 30, 40, Inf),
+                labels = c("Até 20 anos", "21 a 30 anos", "31 a 40 anos", "Mais de 40 anos"))
+  )
+
+n_total <- nrow(dados)
+n_escore <- sum(!is.na(dados$escore))
+pct_mulheres <- mean(dados$sexo == "Mulheres") * 100
+
+# Distribuição das respostas por item (em %)
+longo <- dados %>%
+  select(id, all_of(itens)) %>%
+  pivot_longer(-id, names_to = "item", values_to = "resp") %>%
+  filter(!is.na(resp))
+
+dist <- longo %>%
+  count(item, resp) %>%
+  group_by(item) %>%
+  mutate(pct = n / sum(n) * 100) %>%
+  ungroup()
+
+resumo_item <- longo %>%
+  group_by(item) %>%
+  summarise(n = n(), mediana = median(resp), media = mean(resp),
+            pct_bem = mean(resp >= 4) * 100, .groups = "drop") %>%
+  mutate(texto = texto_item[item])
+
+# Só os itens escritos de forma positiva (C1 a C3) entram na comparação "o que mais descreve bem"
+item_max <- resumo_item %>% filter(item %in% c("C1", "C2", "C3")) %>% slice_max(pct_bem, n = 1)
+pct_c4 <- resumo_item$pct_bem[resumo_item$item == "C4"]
+```
+
+## Pergunta principal
+
+**Como as pessoas respondem a cada item de uma escala Likert de 6 pontos sobre organização e disciplina, e qual é o perfil de quem respondeu?**
+
+Este relatório é uma **análise descritiva**: organiza os dados em tabelas e gráficos e resume as respostas. Ele não testa hipóteses nem compara grupos com testes estatísticos. É o tipo de entrega que costuma abrir a parte de resultados de um TCC.
+
+## Principais resultados
+
+- **Perfil:** `r br(n_total, 0)` pessoas responderam, sendo `r br(pct_mulheres)`% mulheres. A idade mediana é de `r br(median(dados$age, na.rm = TRUE), 0)` anos.
+- **Itens:** entre as frases positivas, a que mais "descreve bem" os respondentes é *"`r item_max$texto`"* (`r br(item_max$pct_bem)`% responderam de 4 a 6). Nas frases escritas de forma negativa o padrão é o inverso, o que também indica organização: só `r br(pct_c4)`% disseram que *"Faço as coisas de forma descuidada."* os descreve de 4 a 6.
+- **Escore geral:** entre as `r br(n_escore, 0)` pessoas que responderam os 5 itens, o escore médio é de `r br(mean(dados$escore, na.rm = TRUE), 2)` em uma escala de 1 a 6, em que valores maiores indicam mais organização e disciplina.
+
+## Dados
+
+Os dados são de um questionário de personalidade respondido pela internet e disponível no pacote `psych` do R (conjunto `bfi`). Aqui foram usados `r br(n_total, 0)` respondentes e 5 itens de uma mesma dimensão, a **conscienciosidade** (organização, disciplina e cuidado com as tarefas), mais o sexo, a idade e a escolaridade.
+
+Cada item é uma frase, e a pessoa escolhe o quanto ela a descreve, de 1 (descreve muito mal) a 6 (descreve muito bem). Os textos dos itens aqui são traduções livres do original em inglês.
+
+## Método
+
+Como a escala Likert é **ordinal** (as respostas têm ordem, mas a distância entre 1 e 2 não é necessariamente igual à distância entre 5 e 6), os itens foram descritos principalmente por **frequências e porcentagens** de cada resposta e pela **mediana**. A média aparece como complemento.
+
+A porcentagem de cada resposta $k$ em um item é
+
+$$
+p_k = \frac{n_k}{n} \times 100
+$$
+
+em que $n_k$ é o número de pessoas que escolheram a resposta $k$ e $n$ é o número de pessoas que responderam o item.
+
+Os itens C4 e C5 são escritos de forma negativa. Para somar com os demais, eles foram **invertidos**, com $x' = 7 - x$. O **escore** de cada pessoa é a média dos 5 itens, calculada só para quem respondeu todos:
+
+$$
+\text{escore} = \frac{C1 + C2 + C3 + (7 - C4) + (7 - C5)}{5}
+$$
+
+## Perfil dos respondentes
+
+```{r}
+perfil_sexo <- dados %>%
+  count(sexo) %>%
+  mutate(pct = br(n / sum(n) * 100), n = br(n, 0))
+kable(perfil_sexo, align = "lrr", col.names = c("Sexo", "Respondentes", "%"))
+```
+
+```{r}
+perfil_esc <- dados %>%
+  filter(!is.na(escolaridade)) %>%
+  count(escolaridade) %>%
+  mutate(pct = br(n / sum(n) * 100), n = br(n, 0))
+kable(perfil_esc, align = "lrr", col.names = c("Escolaridade", "Respondentes", "%"))
+```
+
+```{r}
+idade <- dados$age[!is.na(dados$age)]
+tab_idade <- data.frame(
+  Medida = c("Respondentes com idade informada", "Mínima", "1º quartil", "Mediana",
+             "Média", "3º quartil", "Máxima"),
+  Valor = c(br(length(idade), 0), br(min(idade), 0), br(quantile(idade, 0.25), 0),
+            br(median(idade), 0), br(mean(idade)), br(quantile(idade, 0.75), 0),
+            br(max(idade), 0))
+)
+kable(tab_idade, align = "lr", col.names = c("Idade (anos)", "Valor"))
+```
+
+## Como as pessoas responderam a cada item
+
+O gráfico mostra, para cada item, a porcentagem de pessoas em cada resposta.
+
+```{r}
+#| fig-width: 9
+#| fig-height: 5
+quebra <- function(x) sapply(x, function(t) paste(strwrap(t, 34), collapse = "\n"))
+rotulo_item <- quebra(paste0(itens, ": ", texto_item[itens]))
+names(rotulo_item) <- itens
+
+graf <- dist %>%
+  mutate(resp = factor(resp, levels = 6:1, labels = rev(rotulos)),
+         item = factor(item, levels = rev(itens)))
+
+ggplot(graf, aes(x = pct, y = item, fill = resp)) +
+  geom_col(width = 0.7) +
+  geom_text(aes(label = ifelse(pct >= 6, paste0(round(pct), "%"), "")),
+            position = position_stack(vjust = 0.5), size = 3.2,
+            color = "white", fontface = "bold") +
+  scale_y_discrete(labels = rotulo_item) +
+  scale_fill_manual(
+    values = c("Descreve muito bem" = "#12355B", "Descreve bem" = "#3F6FA3",
+               "Descreve um pouco bem" = "#8FB3D9", "Descreve um pouco mal" = "#F2C46B",
+               "Descreve mal" = "#E39A2F", "Descreve muito mal" = "#B35C00"),
+    breaks = rotulos, drop = FALSE) +
+  labs(x = "% dos respondentes", y = NULL, fill = "Resposta") +
+  theme_minimal(base_size = 12) +
+  theme(legend.position = "bottom") +
+  guides(fill = guide_legend(nrow = 2, byrow = TRUE))
+```
+
+```{r}
+tab_item <- resumo_item %>%
+  mutate(n = br(n, 0), media = br(media, 2), pct_bem = br(pct_bem)) %>%
+  select(item, texto, n, mediana, media, pct_bem)
+kable(tab_item, align = "llrrrr",
+      col.names = c("Item", "Frase", "Respostas", "Mediana", "Média", "% que respondeu de 4 a 6"))
+```
+
+Na coluna da direita, "4 a 6" são as respostas em que a frase descreve a pessoa pelo menos um pouco bem. Nos itens C4 e C5, que são negativos, uma porcentagem alta significa o contrário de organização.
+
+## Escore de organização e disciplina
+
+```{r}
+#| fig-width: 8
+#| fig-height: 4
+ggplot(dados %>% filter(!is.na(escore)), aes(x = escore)) +
+  geom_histogram(binwidth = 0.4, fill = "#12355B", color = "white") +
+  labs(x = "Escore (1 a 6)", y = "Número de pessoas") +
+  theme_minimal(base_size = 13)
+```
+
+Por grupo, o escore é descrito abaixo. São **apenas números descritivos**: nenhum teste foi feito, então não se pode afirmar que as diferenças entre grupos são reais.
+
+```{r}
+por_sexo <- dados %>% filter(!is.na(escore)) %>%
+  group_by(Grupo = sexo) %>%
+  summarise(n = n(), media = mean(escore), mediana = median(escore), dp = sd(escore), .groups = "drop")
+por_faixa <- dados %>% filter(!is.na(escore), !is.na(faixa)) %>%
+  group_by(Grupo = faixa) %>%
+  summarise(n = n(), media = mean(escore), mediana = median(escore), dp = sd(escore), .groups = "drop")
+tab_grupos <- bind_rows(por_sexo %>% mutate(Grupo = as.character(Grupo)),
+                        por_faixa %>% mutate(Grupo = as.character(Grupo))) %>%
+  mutate(n = br(n, 0), media = br(media, 2), mediana = br(mediana, 2), dp = br(dp, 2))
+kable(tab_grupos, align = "lrrrr",
+      col.names = c("Grupo", "Pessoas", "Média", "Mediana", "Desvio padrão"))
+```
+
+## Limitações
+
+- Os respondentes são pessoas que **escolheram responder um questionário na internet**. Não é uma amostra representativa de nenhuma população, então os resultados não se estendem a "as pessoas em geral".
+- As respostas são **autorrelatos**: mostram como cada pessoa se vê, não como ela se comporta.
+- Há dados faltantes. Cada item tem um número de respostas diferente, e o escore só existe para quem respondeu os 5 itens (`r br(n_escore, 0)` de `r br(n_total, 0)`).
+- A idade informada vai de `r min(idade)` a `r max(idade)` anos. Valores muito baixos ou muito altos podem ser erros de preenchimento e não foram corrigidos.
+- A análise é descritiva. Para comparar grupos ou relacionar o escore com outras variáveis, seria preciso um teste estatístico adequado a dados ordinais.
